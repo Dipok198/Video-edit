@@ -64,7 +64,7 @@ jobs:
           {
             echo "## Build errors"
             echo '```'
-            grep -E '^e: |What went wrong|error:|Could not resolve|requires' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -60 || true
+            grep -E '^e: |What went wrong|error:|Could not resolve|requires' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | fold -s -w 78 | head -90 || true
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
           grep -E '^e: ' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -20 || true
