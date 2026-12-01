@@ -1,0 +1,90 @@
+name: Build ClipMind APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle (cache)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Install Android SDK packages
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0"
+
+      - name: Find project folder (gradlew)
+        id: find
+        run: |
+          # Agar project zip ki shakal mein upload hua hai to usse kholo
+          for z in ./*.zip; do
+            [ -f "$z" ] && unzip -q -o "$z" -d unzipped_project || true
+          done
+          G=$(find . -maxdepth 4 -name gradlew -not -path './.git/*' | sort | head -n 1)
+          if [ -z "$G" ]; then
+            echo "::error::gradlew nahi mili. Repo mein poora project (ya uski zip) upload karo."
+            ls -R . | head -50
+            exit 1
+          fi
+          D=$(dirname "$G")
+          echo "Project dir: $D"
+          echo "dir=$D" >> "$GITHUB_OUTPUT"
+          chmod +x "$G"
+
+      - name: Build debug APK
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: |
+          set -o pipefail
+          ./gradlew :app:assembleDebug --stacktrace 2>&1 | tee build.log
+
+      # Failure par sirf compile errors Summary page par dikhata hai.
+      - name: Show compile errors
+        if: failure()
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: |
+          {
+            echo "## Build errors"
+            echo '```'
+            grep -E '^e: |What went wrong|error:|Could not resolve|requires' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -60 || true
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          grep -E '^e: ' build.log | sed 's#file:///home/runner/work/[^/]*/[^/]*/##' | head -20 || true
+
+      - name: Collect APK
+        working-directory: ${{ steps.find.outputs.dir }}
+        run: |
+          mkdir -p dist
+          cp app/build/outputs/apk/debug/*.apk dist/ClipMind-debug.apk
+          ls -lh dist
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ClipMind-apk
+          path: ${{ steps.find.outputs.dir }}/dist/*.apk
+
+      - name: Publish to Releases
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: clipmind-build-${{ github.run_number }}
+          name: ClipMind build ${{ github.run_number }}
+          files: ${{ steps.find.outputs.dir }}/dist/*.apk
